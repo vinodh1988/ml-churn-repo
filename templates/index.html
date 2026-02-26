@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Churn Prediction Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f5f7fb; color: #1f2937; }
+    .container { max-width: 1100px; margin: 0 auto; background: white; padding: 24px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+    h1, h2 { margin-top: 0; }
+    .meta { margin-bottom: 18px; color: #374151; }
+    form { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; }
+    label { font-weight: 600; margin-bottom: 6px; }
+    input, select { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; }
+    .actions { grid-column: 1 / -1; margin-top: 8px; }
+    button { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .results { margin-top: 24px; display: none; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 16px; font-weight: 700; }
+    .pill.churn { background: #fee2e2; color: #b91c1c; }
+    .pill.non-churn { background: #dcfce7; color: #166534; }
+    img { margin-top: 14px; max-width: 500px; width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; }
+    .error { color: #b91c1c; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Customer Churn Prediction</h1>
+    <div class="meta">
+      Best model: <strong>{{ best_model }}</strong> | ROC AUC: <strong>{{ "%.4f"|format(roc_auc) }}</strong>
+    </div>
+
+    <form id="predict-form">
+      {% for feature, info in feature_schema.items() %}
+      <div class="field">
+        <label for="{{ feature }}">{{ feature }}</label>
+        {% if info.type == 'number' %}
+          <input id="{{ feature }}" name="{{ feature }}" type="number" step="any" value="{{ info.default }}" min="{{ info.min }}" max="{{ info.max }}" />
+        {% else %}
+          <select id="{{ feature }}" name="{{ feature }}">
+            {% for option in info.options %}
+              <option value="{{ option }}" {% if option == info.default %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <div class="actions">
+        <button type="submit">Predict Churn</button>
+      </div>
+    </form>
+
+    <div class="results" id="results">
+      <h2>Prediction Result</h2>
+      <p>Label: <span id="label-pill" class="pill">-</span></p>
+      <p>Churn Probability: <strong id="churn-probability">0.00</strong></p>
+      <img id="prob-plot" alt="Probability chart" />
+      <div id="error" class="error"></div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('predict-form');
+    const results = document.getElementById('results');
+    const labelPill = document.getElementById('label-pill');
+    const probabilityEl = document.getElementById('churn-probability');
+    const plotEl = document.getElementById('prob-plot');
+    const errorEl = document.getElementById('error');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorEl.textContent = '';
+
+      const payload = {};
+      for (const element of form.elements) {
+        if (!element.name) continue;
+        payload[element.name] = element.value;
+      }
+
+      try {
+        const response = await fetch('/api/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          throw new Error('Prediction request failed');
+        }
+
+        const data = await response.json();
+
+        results.style.display = 'block';
+        labelPill.textContent = data.label;
+        labelPill.className = `pill ${data.label}`;
+        probabilityEl.textContent = Number(data.churn_probability).toFixed(4);
+        plotEl.src = `data:image/png;base64,${data.plot_base64}`;
+      } catch (error) {
+        results.style.display = 'block';
+        errorEl.textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>
